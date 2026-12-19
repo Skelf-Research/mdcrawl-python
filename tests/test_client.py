@@ -1,33 +1,134 @@
+import json
+
+import httpx
 import pytest
-from ulfom import UlfomClient
 
-def test_client_initialization(client):
-    assert client.base_url == "https://www.ulfom.com/api/v1"
-    assert client.api_key == "test-key"
+from mdcrawl_client import AsyncMdcrawlClient, MdcrawlClient, MdcrawlError, TaskFailedError
 
-def test_client_get(client, mock_session):
-    response = client.get("/test-endpoint")
-    mock_session.get.assert_called_once_with(
-        "https://www.ulfom.com/api/v1/test-endpoint",
-        params=None,
-        timeout=30
-    )
-    assert response == {"status": "success", "data": {"key": "value"}}
 
-def test_client_post(client, mock_session):
-    data = {"key": "value"}
-    response = client.post("/test-endpoint", json=data)
-    mock_session.post.assert_called_once_with(
-        "https://www.ulfom.com/api/v1/test-endpoint",
-        json=data,
-        timeout=30
-    )
-    assert response == {"status": "success", "data": {"key": "value"}}
+class FakeServer:
+    """Minimal stand-in for the mdcrawl API, used through httpx.MockTransport."""
 
-def test_client_without_api_key(mock_session):
+    def __init__(self, task_states=("queued", "in_progress", "complete")):
+        self.requests: list[httpx.Request] = []
+        self.task_states = list(task_states)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path = request.url.path
+        if path == "/api/v1/health":
+            return httpx.Response(200, json={"status": "healthy"})
+        if path == "/api/v1/url/md":
+            url = request.url.params["url"]
+            if url.endswith("/missing"):
+                return httpx.Response(502, json={"detail": f"HTTP 404 for {url}"})
+            return httpx.Response(
+                200, json={"service": "md", "url": url, "url_hash": "abc", "content": "# Hi\n"}
+            )
+        if path == "/api/v1/task/recursive_crawl" and request.method == "POST":
+            body = json.loads(request.content)
+            assert body["parameters"] == {"max_pages": 2}
+            return httpx.Response(
+                200, json={"task_id": "t1", "service": "recursive_crawl", "status": "queued"}
+            )
+        if path == "/api/v1/task/recursive_crawl/t1":
+            state = self.task_states.pop(0)
+            body = {"task_id": "t1", "service": "recursive_crawl", "status": state}
+            if state == "complete":
+                body["result"] = {"pages_crawled": 2}
+            if state == "failed":
+                body["error"] = "boom"
+            return httpx.Response(200, json=body)
+        if path.startswith("/api/v1/task/recursive_crawl/"):
+            return httpx.Response(404, json={"status": "not_found"})
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+
+@pytest.mark.parametrize(
+    "base, expected",
+    [
+        ("http://localhost:8000", "http://localhost:8000/api/v1"),
+        ("http://h:1/api/v1/", "http://h:1/api/v1"),
+        ("https://mdcrawl.internal", "https://mdcrawl.internal/api/v1"),
+    ],
+)
+def test_base_url_normalisation(base, expected):
+    assert MdcrawlClient(base).base_url == expected
+
+
+def test_base_url_from_env_and_default(monkeypatch):
+    monkeypatch.delenv("MDCRAWL_URL", raising=False)
+    assert MdcrawlClient().base_url == "http://localhost:8000/api/v1"
+    monkeypatch.setenv("MDCRAWL_URL", "http://example.test:9000")
+    assert MdcrawlClient().base_url == "http://example.test:9000/api/v1"
+
+
+def test_invalid_base_url():
     with pytest.raises(ValueError):
-        UlfomClient(base_url="https://www.ulfom.com/api/v1", api_key="")
+        MdcrawlClient("not-a-url")
 
-def test_client_with_invalid_base_url(mock_session):
-    with pytest.raises(ValueError):
-        UlfomClient(base_url="not-a-url", api_key="test-key") 
+
+def test_api_key_header(monkeypatch):
+    server = FakeServer()
+    monkeypatch.setenv("MDCRAWL_API_KEY", "from-env")
+    MdcrawlClient(transport=httpx.MockTransport(server)).health()
+    assert server.requests[-1].headers["Authorization"] == "Bearer from-env"
+    MdcrawlClient(api_key="explicit", transport=httpx.MockTransport(server)).health()
+    assert server.requests[-1].headers["Authorization"] == "Bearer explicit"
+    monkeypatch.delenv("MDCRAWL_API_KEY")
+    MdcrawlClient(transport=httpx.MockTransport(server)).health()
+    assert "Authorization" not in server.requests[-1].headers
+
+
+def test_markdown_and_errors():
+    server = FakeServer()
+    with MdcrawlClient(transport=httpx.MockTransport(server)) as client:
+        assert client.markdown("https://example.com/a?b=1", refresh=True) == "# Hi\n"
+        params = server.requests[-1].url.params
+        assert params["url"] == "https://example.com/a?b=1" and params["refresh"] == "true"
+        with pytest.raises(MdcrawlError) as err:
+            client.markdown("https://example.com/missing")
+        assert err.value.status_code == 502 and "404" in str(err.value.detail)
+
+
+def test_run_task_polls_until_complete():
+    server = FakeServer()
+    with MdcrawlClient(transport=httpx.MockTransport(server)) as client:
+        result = client.run_task("recursive_crawl", "https://e.com", {"max_pages": 2}, 0.01)
+    assert result == {"pages_crawled": 2}
+
+
+def test_task_failure_and_timeout():
+    client = MdcrawlClient(transport=httpx.MockTransport(FakeServer(["failed"])))
+    with pytest.raises(TaskFailedError, match="boom"):
+        client.wait_for_task("recursive_crawl", "t1", poll_interval=0.01)
+    client = MdcrawlClient(transport=httpx.MockTransport(FakeServer(["queued"] * 100)))
+    with pytest.raises(TimeoutError):
+        client.wait_for_task("recursive_crawl", "t1", poll_interval=0.01, timeout=0.05)
+    with pytest.raises(TaskFailedError):
+        client.wait_for_task("recursive_crawl", "unknown", poll_interval=0.01)
+
+
+async def test_async_client():
+    server = FakeServer()
+    async with AsyncMdcrawlClient(transport=httpx.MockTransport(server)) as client:
+        assert (await client.health())["status"] == "healthy"
+        assert await client.markdown("https://example.com") == "# Hi\n"
+        result = await client.run_task("recursive_crawl", "https://e.com", {"max_pages": 2}, 0.01)
+        assert result == {"pages_crawled": 2}
+        with pytest.raises(MdcrawlError):
+            await client.markdown("https://example.com/missing")
+
+
+async def test_async_cancellation_does_not_touch_other_tasks():
+    import asyncio
+
+    other = asyncio.create_task(asyncio.sleep(0.2, result="still here"))
+    client = AsyncMdcrawlClient(transport=httpx.MockTransport(FakeServer(["queued"] * 100)))
+    waiter = asyncio.create_task(client.wait_for_task("recursive_crawl", "t1", poll_interval=0.01))
+    await asyncio.sleep(0.05)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    await client.close()
+    assert await other == "still here"

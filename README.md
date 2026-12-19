@@ -1,247 +1,109 @@
-# Ulfom
+# mdcrawl-python
 
-A Python client library for interacting with the Ulfom API. This library provides both synchronous and asynchronous interfaces.
+Python client for [mdcrawl](https://github.com/Skelf-Research/mdcrawl), a
+self-hosted service that turns web pages into clean Markdown for LLMs. It has
+a synchronous and an asynchronous client with the same methods. Its only
+dependency is [httpx](https://www.python-httpx.org/).
 
-[![PyPI version](https://badge.fury.io/py/ulfom.svg)](https://badge.fury.io/py/ulfom)
-[![Python Versions](https://img.shields.io/pypi/pyversions/ulfom.svg)](https://pypi.org/project/ulfom/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+This repository used to be the client for a hosted API. It now talks to an
+mdcrawl server that you run yourself.
 
-## Installation
+## Install
+
+The package is not on PyPI. Install it from GitHub:
 
 ```bash
-pip install ulfom
+uv add "mdcrawl-client @ git+https://github.com/Skelf-Research/mdcrawl-python"
+# or
+pip install "git+https://github.com/Skelf-Research/mdcrawl-python"
 ```
 
-## Usage
+You also need a running server. The quickest way:
 
-### Basic Client Usage
-
-#### Synchronous Client
-
-```python
-from ulfom import UlfomClient
-
-# Initialize the client
-client = UlfomClient(
-    base_url="https://www.ulfom.com/api/v1",
-    api_key="your-api-key"  # Optional
-)
-
-# Make requests
-response = client.get("/endpoint")
-data = client.post("/endpoint", json={"key": "value"})
+```bash
+git clone https://github.com/Skelf-Research/mdcrawl.git
+cd mdcrawl && docker compose up -d --build   # API on http://localhost:8000
 ```
 
-#### Asynchronous Client
+## Quick start
 
 ```python
-from ulfom import AsyncUlfomClient
+from mdcrawl_client import MdcrawlClient
 
-async def main():
-    # Initialize the client
-    async with AsyncUlfomClient(
-        base_url="https://www.ulfom.com/api/v1",
-        api_key="your-api-key"  # Optional
-    ) as client:
-        # Make requests
-        response = await client.get("/endpoint")
-        data = await client.post("/endpoint", json={"key": "value"})
+with MdcrawlClient("http://localhost:8000") as client:
+    print(client.markdown("https://example.com"))
 
-# Run the async code
+    result = client.run_task(
+        "recursive_crawl",
+        "https://docs.python.org/3/tutorial/",
+        {"max_pages": 3},
+    )
+    for page in result["results"]:
+        print(page["status"], page["url"])
+```
+
+Async:
+
+```python
 import asyncio
-asyncio.run(main())
-```
+from mdcrawl_client import AsyncMdcrawlClient
 
-### Using Helper Classes
-
-The library provides helper classes to make common operations easier:
-
-#### URL Processing
-
-```python
-from ulfom import UlfomClient, URLHelper
-
-client = UlfomClient(base_url="https://www.ulfom.com/api/v1", api_key="your-api-key")
-url_helper = URLHelper(client)
-
-# Process a URL
-result = url_helper.process_url(service="extractor", url="https://example.com")
-
-# Get content by hash
-content = url_helper.get_by_hash(service="extractor", domain="example.com", hash="abc123")
-```
-
-#### Task Management
-
-```python
-from ulfom import UlfomClient, TaskHelper
-
-# Initialize task helper with custom polling settings
-task_helper = TaskHelper(
-    client,
-    poll_interval=2.0,  # Check every 2 seconds
-    timeout=300  # Timeout after 5 minutes
-)
-
-# Create a task and wait for completion
-try:
-    result = task_helper.create_and_wait(
-        service="sitemap_crawl",
-        url="https://example.com",
-        parameters={"max_pages": 100},
-        poll_interval=1.0,  # Override default poll interval
-        timeout=60  # Override default timeout
-    )
-    print("Task completed:", result)
-except TimeoutError:
-    print("Task timed out")
-except Exception as e:
-    print("Task failed:", str(e))
-
-# Alternatively, create a task and wait for it separately
-task = task_helper.create_task(
-    service="sitemap_crawl",
-    url="https://example.com"
-)
-
-try:
-    status = task_helper.wait_for_task(
-        service="sitemap_crawl",
-        task_id=task["task_id"]
-    )
-    print("Task completed:", status)
-except TimeoutError:
-    print("Task timed out")
-except Exception as e:
-    print("Task failed:", str(e))
-```
-
-#### Service Discovery
-
-```python
-from ulfom import UlfomClient, ServiceHelper
-
-client = UlfomClient(base_url="https://www.ulfom.com/api/v1", api_key="your-api-key")
-service_helper = ServiceHelper(client)
-
-# List available services
-url_services = service_helper.list_url_services()
-task_services = service_helper.list_task_services()
-```
-
-### Async Helper Classes
-
-```python
-from ulfom import AsyncUlfomClient, AsyncURLHelper, AsyncTaskHelper, AsyncServiceHelper
 
 async def main():
-    async with AsyncUlfomClient(
-        base_url="https://www.ulfom.com/api/v1",
-        api_key="your-api-key"
-    ) as client:
-        # URL Processing
-        url_helper = AsyncURLHelper(client)
-        result = await url_helper.process_url(service="extractor", url="https://example.com")
-        
-        # Task Management
-        task_helper = AsyncTaskHelper(client)
-        task = await task_helper.create_task(
-            service="sitemap_crawl",
-            url="https://example.com"
-        )
-        
-        # Service Discovery
-        service_helper = AsyncServiceHelper(client)
-        services = await service_helper.list_url_services()
+    async with AsyncMdcrawlClient() as client:
+        print(await client.markdown("https://example.com"))
+
 
 asyncio.run(main())
 ```
 
-### Async Task Polling
+## Configuration
 
-The async task helper provides convenient methods for waiting for task completion:
+| Argument | Environment variable | Default |
+| --- | --- | --- |
+| `base_url` | `MDCRAWL_URL` | `http://localhost:8000` |
+| `api_key` | `MDCRAWL_API_KEY` | none (only needed if the server sets `MDCRAWL_API_KEYS`) |
+| `timeout` | | `60` seconds per request |
 
-```python
-from ulfom import AsyncUlfomClient, AsyncTaskHelper
+`base_url` can be the server root or the API root (`.../api/v1`); both work.
 
-async def main():
-    async with AsyncUlfomClient(
-        base_url="https://www.ulfom.com/api/v1",
-        api_key="your-api-key"
-    ) as client:
-        # Initialize task helper with custom polling settings
-        task_helper = AsyncTaskHelper(
-            client,
-            poll_interval=2.0,  # Check every 2 seconds
-            timeout=300  # Timeout after 5 minutes
-        )
-        
-        # Create a task and wait for completion
-        try:
-            result = await task_helper.create_and_wait(
-                service="sitemap_crawl",
-                url="https://example.com",
-                parameters={"max_pages": 100},
-                poll_interval=1.0,  # Override default poll interval
-                timeout=60  # Override default timeout
-            )
-            print("Task completed:", result)
-        except asyncio.TimeoutError:
-            print("Task timed out")
-        except Exception as e:
-            print("Task failed:", str(e))
-        
-        # Alternatively, create a task and wait for it separately
-        task = await task_helper.create_task(
-            service="sitemap_crawl",
-            url="https://example.com"
-        )
-        
-        try:
-            status = await task_helper.wait_for_task(
-                service="sitemap_crawl",
-                task_id=task["task_id"]
-            )
-            print("Task completed:", status)
-        except asyncio.TimeoutError:
-            print("Task timed out")
-        except Exception as e:
-            print("Task failed:", str(e))
+## API
 
-asyncio.run(main())
-```
+Both clients have these methods (`await` them on the async client):
 
-## Features
+| Method | Returns |
+| --- | --- |
+| `health()` | `{"status": "healthy", ...}` |
+| `list_services()` | Page services (`md`, `raw`). |
+| `page(url, service="md", refresh=False)` | `{"service", "url", "url_hash", "content"}` |
+| `markdown(url, refresh=False)` | Markdown string. |
+| `raw(url, refresh=False)` | HTML string. |
+| `get_by_hash(domain, url_hash, service="md")` | A cached page, e.g. one stored by a crawl. |
+| `list_tasks()` | Background tasks and their parameters. |
+| `create_task(service, url, parameters=None)` | `{"task_id", "status_url", ...}` |
+| `get_task(service, task_id)` | Task status, with `result` once complete. |
+| `wait_for_task(service, task_id, poll_interval=1.0, timeout=600)` | Final status. |
+| `run_task(service, url, parameters=None, ...)` | Creates, waits and returns the task `result`. |
 
-- Both synchronous and asynchronous interfaces
-- Helper classes for common operations
-- Automatic session management
-- Type hints for better IDE support
-- Configurable timeouts
-- Bearer token authentication support
-- Async task polling with configurable intervals and timeouts
-- Synchronous task polling with configurable intervals and timeouts
+Errors from the server raise `MdcrawlError` (with `status_code` and `detail`).
+A task that ends as `failed` or `not_found` raises `TaskFailedError`; running
+out of time raises `TimeoutError`.
+
+Background tasks need the server's worker and Redis (both included in its
+`docker compose` setup). See the server README for the task parameters.
 
 ## Development
 
-1. Clone the repository
-2. Install dependencies:
-   ```bash
-   poetry install
-   ```
-3. Run tests:
-   ```bash
-   poetry run pytest
-   ```
+```bash
+uv run pytest
+MDCRAWL_TEST_URL=http://localhost:8000 uv run pytest   # also hit a real server
+uv run ruff check . && uv run ruff format --check .
+```
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT
-
-## Support
-
-For support, please open an issue in the GitHub repository. 
+MIT. See [LICENSE](LICENSE).

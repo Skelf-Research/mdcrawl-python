@@ -1,46 +1,39 @@
-[build-system]
-requires = ["poetry-core>=1.0.0"]
-build-backend = "poetry.core.masonry.api"
-
-[tool.poetry]
-name = "ulfom"
-version = "0.1.4"
-description = "Python client library for the Ulfom API"
-authors = ["Dipankar Sarkar <me@dipankar.name>"]
+[project]
+name = "mdcrawl-client"
+version = "0.2.0"
+description = "Python client (sync and async) for a self-hosted mdcrawl server."
 readme = "README.md"
-packages = [{include = "ulfom"}]
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Skelf Research Ltd" }]
+requires-python = ">=3.10"
+keywords = ["mdcrawl", "markdown", "crawler", "llm", "client"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
 ]
-keywords = ["ulfom", "api", "client"]
-repository = "https://github.com/ulfom/ulfom-python"
-documentation = "https://github.com/ulfom/ulfom-python#readme"
+dependencies = ["httpx>=0.25"]
 
-[tool.poetry.dependencies]
-python = "^3.8"
-requests = "^2.31.0"
-aiohttp = "^3.9.1"
+[project.urls]
+Repository = "https://github.com/Skelf-Research/mdcrawl-python"
+Server = "https://github.com/Skelf-Research/mdcrawl"
 
-[tool.poetry.group.dev.dependencies]
-pytest = "^7.4.0"
-pytest-asyncio = "^0.21.1"
-pytest-cov = "^4.1.0"
-black = ">=23.7,<25.0"
-isort = "^5.12.0"
-mypy = "^1.5.1"
+[dependency-groups]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.6"]
 
-[tool.black]
-line-length = 88
-target-version = ['py38']
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
 
-[tool.isort]
-profile = "black"
-multi_line_output = 3 
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
