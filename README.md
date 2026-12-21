@@ -1,5 +1,7 @@
 # mdcrawl-python
 
+[![CI](https://github.com/Skelf-Research/mdcrawl-python/actions/workflows/ci.yml/badge.svg)](https://github.com/Skelf-Research/mdcrawl-python/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/Skelf-Research/mdcrawl-python?sort=semver)](https://github.com/Skelf-Research/mdcrawl-python/releases) [![License](https://img.shields.io/github/license/Skelf-Research/mdcrawl-python)](LICENSE)
+
 Python client for [mdcrawl](https://github.com/Skelf-Research/mdcrawl), a
 self-hosted service that turns web pages into clean Markdown for LLMs. It has
 a synchronous and an asynchronous client with the same methods. Its only
