@@ -63,6 +63,18 @@ def _parse(response: httpx.Response) -> Any:
     return response.json()
 
 
+def _parse_task(response: httpx.Response) -> Any:
+    if response.status_code == 404:
+        try:
+            status = response.json()
+        except ValueError:
+            pass
+        else:
+            if isinstance(status, dict) and status.get("status") == "not_found":
+                return status
+    return _parse(response)
+
+
 def _task_body(url: str, parameters: dict[str, Any] | None) -> dict[str, Any]:
     return {"url": url, "parameters": parameters or {}}
 
@@ -128,10 +140,7 @@ class MdcrawlClient:
         return _parse(self._http.post(f"/task/{service}", json=_task_body(url, parameters)))
 
     def get_task(self, service: str, task_id: str) -> dict:
-        response = self._http.get(f"/task/{service}/{task_id}")
-        if response.status_code == 404:
-            return response.json()
-        return _parse(response)
+        return _parse_task(self._http.get(f"/task/{service}/{task_id}"))
 
     def wait_for_task(
         self, service: str, task_id: str, poll_interval: float = 1.0, timeout: float | None = 600
@@ -219,10 +228,7 @@ class AsyncMdcrawlClient:
         return _parse(await self._http.post(f"/task/{service}", json=_task_body(url, parameters)))
 
     async def get_task(self, service: str, task_id: str) -> dict:
-        response = await self._http.get(f"/task/{service}/{task_id}")
-        if response.status_code == 404:
-            return response.json()
-        return _parse(response)
+        return _parse_task(await self._http.get(f"/task/{service}/{task_id}"))
 
     async def wait_for_task(
         self, service: str, task_id: str, poll_interval: float = 1.0, timeout: float | None = 600
