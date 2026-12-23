@@ -60,7 +60,12 @@ def _parse(response: httpx.Response) -> Any:
         except ValueError:
             detail = response.text
         raise MdcrawlError(response.status_code, detail)
-    return response.json()
+    try:
+        return response.json()
+    except ValueError as exc:
+        content_type = response.headers.get("content-type", "unknown content type")
+        detail = f"Expected JSON from the mdcrawl API, got {content_type}: {response.text[:200]}"
+        raise MdcrawlError(response.status_code, detail) from exc
 
 
 def _task_body(url: str, parameters: dict[str, Any] | None) -> dict[str, Any]:

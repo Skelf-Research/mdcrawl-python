@@ -132,3 +132,31 @@ async def test_async_cancellation_does_not_touch_other_tasks():
         await waiter
     await client.close()
     assert await other == "still here"
+
+
+@pytest.mark.parametrize("body", ["<html>login</html>", "x" * 300])
+def test_non_json_success_raises_client_error(body):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, text=body, headers={"content-type": "text/html"})
+    )
+    with MdcrawlClient(transport=transport) as client:
+        with pytest.raises(MdcrawlError) as error:
+            client.markdown("https://example.com")
+    assert error.value.status_code == 200
+    assert error.value.detail == (
+        f"Expected JSON from the mdcrawl API, got text/html: {body[:200]}"
+    )
+
+
+@pytest.mark.parametrize("body", ["<html>login</html>", "x" * 300])
+async def test_async_non_json_success_raises_client_error(body):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, text=body, headers={"content-type": "text/html"})
+    )
+    async with AsyncMdcrawlClient(transport=transport) as client:
+        with pytest.raises(MdcrawlError) as error:
+            await client.markdown("https://example.com")
+    assert error.value.status_code == 200
+    assert error.value.detail == (
+        f"Expected JSON from the mdcrawl API, got text/html: {body[:200]}"
+    )
