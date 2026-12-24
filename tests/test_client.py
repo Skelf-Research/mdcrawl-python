@@ -3,7 +3,13 @@ import json
 import httpx
 import pytest
 
-from mdcrawl_client import AsyncMdcrawlClient, MdcrawlClient, MdcrawlError, TaskFailedError
+from mdcrawl_client import (
+    AsyncMdcrawlClient,
+    MdcrawlClient,
+    MdcrawlError,
+    TaskFailedError,
+    __version__,
+)
 
 
 class FakeServer:
@@ -132,3 +138,47 @@ async def test_async_cancellation_does_not_touch_other_tasks():
         await waiter
     await client.close()
     assert await other == "still here"
+
+
+@pytest.mark.parametrize("headers", [None, {"user-agent": "custom-crawler/1", "X-Trace": "test"}])
+def test_user_agent(headers):
+    server = FakeServer()
+    with MdcrawlClient(
+        api_key="test-key", transport=httpx.MockTransport(server), headers=headers
+    ) as client:
+        client.health()
+        expected = (
+            f"mdcrawl-client/{__version__} (+https://github.com/Skelf-Research/mdcrawl-python)"
+            if headers is None
+            else "custom-crawler/1"
+        )
+        assert server.requests[-1].headers["User-Agent"] == expected
+        assert server.requests[-1].headers["Accept"] == "application/json"
+        assert server.requests[-1].headers["Authorization"] == "Bearer test-key"
+        if headers:
+            assert server.requests[-1].headers["X-Trace"] == "test"
+        client._http.headers["User-Agent"] = "changed/1"
+        client.health()
+        assert server.requests[-1].headers["User-Agent"] == "changed/1"
+
+
+@pytest.mark.parametrize("headers", [None, {"user-agent": "custom-crawler/1", "X-Trace": "test"}])
+async def test_async_user_agent(headers):
+    server = FakeServer()
+    async with AsyncMdcrawlClient(
+        api_key="test-key", transport=httpx.MockTransport(server), headers=headers
+    ) as client:
+        await client.health()
+        expected = (
+            f"mdcrawl-client/{__version__} (+https://github.com/Skelf-Research/mdcrawl-python)"
+            if headers is None
+            else "custom-crawler/1"
+        )
+        assert server.requests[-1].headers["User-Agent"] == expected
+        assert server.requests[-1].headers["Accept"] == "application/json"
+        assert server.requests[-1].headers["Authorization"] == "Bearer test-key"
+        if headers:
+            assert server.requests[-1].headers["X-Trace"] == "test"
+        client._http.headers["User-Agent"] = "changed/1"
+        await client.health()
+        assert server.requests[-1].headers["User-Agent"] == "changed/1"

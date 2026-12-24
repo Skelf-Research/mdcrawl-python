@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Requests send a `mdcrawl-client/<version>` User-Agent (#6).
+
 ### Changed
 
 - Reworked as `mdcrawl-client` (import `mdcrawl_client`), a client for self-hosted mdcrawl servers. The base URL is set by argument or `MDCRAWL_URL` and defaults to localhost; no hosted service is hard-coded.
