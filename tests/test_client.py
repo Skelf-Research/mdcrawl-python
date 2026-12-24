@@ -182,6 +182,8 @@ async def test_async_user_agent(headers):
         client._http.headers["User-Agent"] = "changed/1"
         await client.health()
         assert server.requests[-1].headers["User-Agent"] == "changed/1"
+
+
 @pytest.mark.parametrize("body", ["<html>login</html>", "x" * 300])
 def test_non_json_success_raises_client_error(body):
     transport = httpx.MockTransport(
