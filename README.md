@@ -109,3 +109,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Request headers
+
+Both clients send `User-Agent: mdcrawl-client/<version>` by default. Pass
+`headers={"User-Agent": "my-crawler/1.0"}` to either constructor to override it
+or add custom request headers. Existing API-key and JSON Accept headers are
+preserved unless explicitly overridden (header names are case-insensitive).
