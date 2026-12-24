@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Requests send a `mdcrawl-client/<version>` User-Agent (#6).
+### Fixed
+
+- Task polling raises `MdcrawlError` immediately for unrelated 404 responses instead of polling until timeout (#4).
+- Non-JSON success responses raise `MdcrawlError` instead of `JSONDecodeError` (#5).
 
 ### Changed
 
