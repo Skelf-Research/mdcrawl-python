@@ -94,10 +94,76 @@ out of time raises `TimeoutError`.
 Background tasks need the server's worker and Redis (both included in its
 `docker compose` setup). See the server README for the task parameters.
 
+## Use with LangChain
+
+Install the optional integration (the base package does not import LangChain):
+
+```bash
+pip install "mdcrawl-client[langchain] @ git+https://github.com/Skelf-Research/mdcrawl-python"
+```
+
+```python
+from mdcrawl_client.langchain import MdcrawlLoader
+
+loader = MdcrawlLoader(
+    ["https://example.com"],
+    base_url="http://localhost:8000",
+    refresh=False,
+)
+documents = loader.load()  # one Markdown Document per page
+# documents[0].metadata: source, url_hash, loader="mdcrawl"
+
+# Crawl each site's sitemap; use mode="recursive" to follow links instead.
+site = MdcrawlLoader("https://example.com", mode="sitemap", max_pages=20)
+for document in site.lazy_load():
+    print(document.metadata["source"])
+```
+
+Crawl modes wait for the background task, then yield cached Markdown pages.
+They require the server's Redis and worker. `max_pages` limits each crawl;
+omitting it uses the server default. `refresh=True` asks the server to refetch.
+By default failed pages or crawls are logged and skipped; set
+`continue_on_failure=False` to raise the first error.
+
+Async loading uses `AsyncMdcrawlClient`, including nonblocking task polling:
+
+```python
+# Inside an async function:
+documents = await MdcrawlLoader("https://example.com").aload()
+```
+
+Pass `client=MdcrawlClient(...)` for a caller-managed synchronous client, or
+`async_client=AsyncMdcrawlClient(...)` for async loading. Supply both if the
+same loader needs both paths. A supplied client is never closed or recreated
+by the loader, so its authentication, headers, timeout and transport stay in
+use. Configure `base_url` and `api_key` on those clients, rather than on the
+loader. Calling the other loading path without its matching supplied client
+raises `ValueError`. Without supplied clients, the loader uses `base_url` and
+`api_key` (or the usual environment defaults) and closes each client after
+iteration. When stopping lazy iteration early, use `contextlib.closing` on
+`lazy_load()` or `contextlib.aclosing` on `alazy_load()` to release it promptly.
+
+For a retrieval pipeline, install `langchain-text-splitters` separately. This
+illustrative function accepts your configured embeddings and uses LangChain's
+in-memory vector store; running it loads pages and invokes those embeddings:
+
+```python
+from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+
+def build_index(embeddings):
+    documents = MdcrawlLoader("https://example.com").load()
+    splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150)
+    chunks = splitter.split_documents(documents)
+    return InMemoryVectorStore.from_documents(chunks, embedding=embeddings)
+```
+
 ## Development
 
 ```bash
 uv run pytest
+uv run --extra langchain pytest  # also exercise the optional LangChain loader
 MDCRAWL_TEST_URL=http://localhost:8000 uv run pytest   # also hit a real server
 uv run ruff check . && uv run ruff format --check .
 ```
@@ -109,3 +175,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+### Request headers
+
+Both clients send `User-Agent: mdcrawl-client/<version>` by default. Pass
+`headers={"User-Agent": "my-crawler/1.0"}` to either constructor to override it
+or add custom request headers. Existing API-key and JSON Accept headers are
+preserved unless explicitly overridden (header names are case-insensitive).

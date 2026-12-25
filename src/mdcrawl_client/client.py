@@ -11,9 +11,12 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
+
+from ._version import __version__
 
 DEFAULT_URL = "http://localhost:8000"
 API_PREFIX = "/api/v1"
@@ -44,11 +47,18 @@ def _api_url(base_url: str | None) -> str:
     return url if url.endswith(API_PREFIX) else url + API_PREFIX
 
 
-def _headers(api_key: str | None) -> dict[str, str]:
+def _headers(api_key: str | None, overrides: Mapping[str, str] | None) -> httpx.Headers:
     key = api_key if api_key is not None else os.getenv("MDCRAWL_API_KEY")
-    headers = {"Accept": "application/json"}
+    headers = httpx.Headers(
+        {
+            "Accept": "application/json",
+            "User-Agent": f"mdcrawl-client/{__version__} (+https://github.com/Skelf-Research/mdcrawl-python)",
+        }
+    )
     if key:
         headers["Authorization"] = f"Bearer {key}"
+    if overrides is not None:
+        headers.update(overrides)
     return headers
 
 
@@ -60,7 +70,24 @@ def _parse(response: httpx.Response) -> Any:
         except ValueError:
             detail = response.text
         raise MdcrawlError(response.status_code, detail)
-    return response.json()
+    try:
+        return response.json()
+    except ValueError as exc:
+        content_type = response.headers.get("content-type", "unknown content type")
+        detail = f"Expected JSON from the mdcrawl API, got {content_type}: {response.text[:200]}"
+        raise MdcrawlError(response.status_code, detail) from exc
+
+
+def _parse_task(response: httpx.Response) -> Any:
+    if response.status_code == 404:
+        try:
+            status = response.json()
+        except ValueError:
+            pass
+        else:
+            if isinstance(status, dict) and status.get("status") == "not_found":
+                return status
+    return _parse(response)
 
 
 def _task_body(url: str, parameters: dict[str, Any] | None) -> dict[str, Any]:
@@ -80,10 +107,14 @@ class MdcrawlClient:
         api_key: str | None = None,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
+        headers: Mapping[str, str] | None = None,
     ):
         self.base_url = _api_url(base_url)
         self._http = httpx.Client(
-            base_url=self.base_url, headers=_headers(api_key), timeout=timeout, transport=transport
+            base_url=self.base_url,
+            headers=_headers(api_key, headers),
+            timeout=timeout,
+            transport=transport,
         )
 
     def close(self) -> None:
@@ -128,10 +159,7 @@ class MdcrawlClient:
         return _parse(self._http.post(f"/task/{service}", json=_task_body(url, parameters)))
 
     def get_task(self, service: str, task_id: str) -> dict:
-        response = self._http.get(f"/task/{service}/{task_id}")
-        if response.status_code == 404:
-            return response.json()
-        return _parse(response)
+        return _parse_task(self._http.get(f"/task/{service}/{task_id}"))
 
     def wait_for_task(
         self, service: str, task_id: str, poll_interval: float = 1.0, timeout: float | None = 600
@@ -174,10 +202,14 @@ class AsyncMdcrawlClient:
         api_key: str | None = None,
         timeout: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        headers: Mapping[str, str] | None = None,
     ):
         self.base_url = _api_url(base_url)
         self._http = httpx.AsyncClient(
-            base_url=self.base_url, headers=_headers(api_key), timeout=timeout, transport=transport
+            base_url=self.base_url,
+            headers=_headers(api_key, headers),
+            timeout=timeout,
+            transport=transport,
         )
 
     async def close(self) -> None:
@@ -219,10 +251,7 @@ class AsyncMdcrawlClient:
         return _parse(await self._http.post(f"/task/{service}", json=_task_body(url, parameters)))
 
     async def get_task(self, service: str, task_id: str) -> dict:
-        response = await self._http.get(f"/task/{service}/{task_id}")
-        if response.status_code == 404:
-            return response.json()
-        return _parse(response)
+        return _parse_task(await self._http.get(f"/task/{service}/{task_id}"))
 
     async def wait_for_task(
         self, service: str, task_id: str, poll_interval: float = 1.0, timeout: float | None = 600
