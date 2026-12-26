@@ -93,7 +93,7 @@ class MdcrawlLoader(BaseLoader):
         """Yield each page asynchronously, closing loader-owned clients."""
         if self.async_client is None and self.client is not None:
             raise ValueError("async loading requires async_client when client is supplied")
-        async for page in aiter_pages(
+        pages = aiter_pages(
             self.urls,
             client=self.async_client,
             client_factory=AsyncMdcrawlClient,
