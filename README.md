@@ -159,11 +159,33 @@ def build_index(embeddings):
     return InMemoryVectorStore.from_documents(chunks, embedding=embeddings)
 ```
 
+## LlamaIndex
+
+With the `llama-index` extra, `MdcrawlReader` yields one LlamaIndex `Document`
+per page for ingestion pipelines. Each document's `id_` is the page's stable
+`url_hash`, and its metadata carries `url` and `url_hash`, so re-ingesting a
+crawl updates documents in place instead of duplicating them:
+
+```bash
+pip install "mdcrawl-client[llama-index] @ git+https://github.com/Skelf-Research/mdcrawl-python"
+```
+
+```python
+from mdcrawl_client.llama_index import MdcrawlReader
+
+reader = MdcrawlReader(mode="sitemap", max_pages=50)
+documents = reader.load_data(["https://docs.example.com/"])
+```
+
+`mode` is `"page"` (default), `"sitemap"` or `"recursive"`; `base_url`,
+`api_key` and `refresh` behave as above. `aload_data` is the async form, and
+the API key is excluded from `model_dump()`.
+
 ## Development
 
 ```bash
 uv run pytest
-uv run --extra langchain pytest  # also exercise the optional LangChain loader
+uv run --extra langchain --extra llama-index pytest  # exercise both loaders
 MDCRAWL_TEST_URL=http://localhost:8000 uv run pytest   # also hit a real server
 uv run ruff check . && uv run ruff format --check .
 ```
