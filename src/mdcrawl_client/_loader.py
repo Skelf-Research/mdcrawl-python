@@ -130,9 +130,11 @@ def iter_pages(
                             continue_on_failure=continue_on_failure,
                             logger=logger,
                         ):
-                            if "content" not in page:
-                                page = active.get_by_hash(domain, page["url_hash"])
-                            yield _loaded(page)
+                            try:
+                                yield _loaded(active.get_by_hash(domain, page["url_hash"]))
+                            except Exception as exc:
+                                _failure(logger, continue_on_failure, page.get("url", url), exc)
+                                continue
                 except Exception as exc:
                     _failure(logger, continue_on_failure, url, exc)
         finally:
@@ -178,13 +180,15 @@ def aiter_pages(
                             continue_on_failure=continue_on_failure,
                             logger=logger,
                         ):
-                            if "content" not in page:
-                                page = await active.get_by_hash(domain, page["url_hash"])
-                            yield _loaded(page)
+                            try:
+                                yield _loaded(await active.get_by_hash(domain, page["url_hash"]))
+                            except Exception as exc:
+                                _failure(logger, continue_on_failure, page.get("url", url), exc)
+                                continue
                 except Exception as exc:
                     _failure(logger, continue_on_failure, url, exc)
         finally:
             if own_client:
-                await active.aclose()
+                await active.close()
 
     return generate()
