@@ -159,7 +159,7 @@ def build_index(embeddings):
     return InMemoryVectorStore.from_documents(chunks, embedding=embeddings)
 ```
 
-## LlamaIndex
+## Use with LlamaIndex
 
 With the `llama-index` extra, `MdcrawlReader` yields one LlamaIndex `Document`
 per page for ingestion pipelines. Each document's `id_` is the page's stable
@@ -171,10 +171,13 @@ pip install "mdcrawl-client[llama-index] @ git+https://github.com/Skelf-Research
 ```
 
 ```python
+from llama_index.core import VectorStoreIndex
+
 from mdcrawl_client.llama_index import MdcrawlReader
 
 reader = MdcrawlReader(mode="sitemap", max_pages=50)
 documents = reader.load_data(["https://docs.example.com/"])
+index = VectorStoreIndex.from_documents(documents)
 ```
 
 `mode` is `"page"` (default), `"sitemap"` or `"recursive"`; `base_url`,
