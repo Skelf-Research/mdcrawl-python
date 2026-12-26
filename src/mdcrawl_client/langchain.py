@@ -78,6 +78,7 @@ class MdcrawlLoader(BaseLoader):
         for page in iter_pages(
             self.urls,
             client=self.client,
+            client_factory=MdcrawlClient,
             base_url=self.base_url,
             api_key=self.api_key,
             mode=self.mode,
@@ -95,6 +96,7 @@ class MdcrawlLoader(BaseLoader):
         async for page in aiter_pages(
             self.urls,
             client=self.async_client,
+            client_factory=AsyncMdcrawlClient,
             base_url=self.base_url,
             api_key=self.api_key,
             mode=self.mode,
