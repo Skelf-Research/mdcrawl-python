@@ -1,0 +1,25 @@
+name: Format branch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: feat/llama-index-reader
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv lock
+      - run: uv run ruff format .
+      - name: Commit formatting and lockfile
+        run: |
+          git config user.name "ShashankS1011"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src tests uv.lock
+          git diff --cached --quiet || git commit -m "style: format code and refresh lockfile"
+          git push origin HEAD:feat/llama-index-reader
