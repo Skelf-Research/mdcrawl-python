@@ -8,15 +8,14 @@ here so both integrations behave the same way.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
-from typing import Any, Literal
-from urllib.parse import urlsplit
+from typing import Literal
+from urllib.parse import urlparse
 
-from .client import AsyncMdcrawlClient, MdcrawlClient
-from .exceptions import MdcrawlError
+from .client import AsyncMdcrawlClient, MdcrawlClient, MdcrawlError
 
-Mode = Literal["page", "crawl"]
+Mode = Literal["page", "sitemap", "recursive"]
 
 
 @dataclass(frozen=True)
@@ -24,24 +23,27 @@ class LoadedPage:
     """One page fetched from an mdcrawl server."""
 
     url: str
-    url_hash: str | None
-    markdown: str
+    url_hash: str
+    content: str
 
 
-def validate_urls(urls: Sequence[str]) -> list[str]:
-    if isinstance(urls, str) or not urls:
-        raise ValueError("urls must be a non-empty list of URLs")
-    validated = list(urls)
-    for url in validated:
-        parts = urlsplit(url) if isinstance(url, str) else None
-        if parts is None or parts.scheme not in {"http", "https"} or not parts.netloc:
-            raise ValueError(f"invalid URL: {url!r}")
+def validate_urls(urls: str | list[str]) -> list[str]:
+    if not isinstance(urls, (str, list)):
+        raise ValueError("urls must be a URL or a non-empty list of URLs")
+    validated = [urls] if isinstance(urls, str) else list(urls)
+    if not validated or any(
+        not isinstance(url, str)
+        or urlparse(url).scheme not in ("http", "https")
+        or not urlparse(url).netloc
+        for url in validated
+    ):
+        raise ValueError("urls must contain HTTP or HTTPS URLs")
     return validated
 
 
 def validate_mode(mode: str) -> Mode:
-    if mode not in {"page", "crawl"}:
-        raise ValueError("mode must be 'page' or 'crawl'")
+    if mode not in ("page", "sitemap", "recursive"):
+        raise ValueError("mode must be 'page', 'sitemap' or 'recursive'")
     return mode  # type: ignore[return-value]
 
 
@@ -49,107 +51,52 @@ def validate_max_pages(max_pages: int | None) -> int | None:
     if max_pages is not None and (
         isinstance(max_pages, bool) or not isinstance(max_pages, int) or max_pages < 1
     ):
-        raise ValueError("max_pages must be a positive integer or None")
+        raise ValueError("max_pages must be a positive integer")
     return max_pages
 
 
-def _parameters(max_pages: int | None, refresh: bool) -> dict[str, Any] | None:
-    parameters: dict[str, Any] = {}
+def _parameters(max_pages: int | None, refresh: bool) -> dict:
+    parameters = {"refresh": refresh}
     if max_pages is not None:
         parameters["max_pages"] = max_pages
-    if refresh:
-        parameters["refresh"] = True
-    return parameters or None
+    return parameters
 
 
 def _failure(
-    logger: logging.Logger, continue_on_error: bool, url: str, exc: MdcrawlError
+    logger: logging.Logger, continue_on_failure: bool, url: str, exc: Exception
 ) -> None:
-    if not continue_on_error:
+    if not continue_on_failure:
         raise exc
-    logger.warning("mdcrawl failed for %s: %s", url, exc)
+    logger.warning("mdcrawl failed to load %s: %s", url, exc)
 
 
-def _pages(
-    client: MdcrawlClient,
-    urls: list[str],
+def _result_pages(
+    result: dict,
+    url: str,
     *,
-    mode: Mode,
-    max_pages: int | None,
-    refresh: bool,
-    continue_on_error: bool,
+    continue_on_failure: bool,
     logger: logging.Logger,
-) -> Iterator[LoadedPage]:
-    for url in urls:
-        try:
-            if mode == "page":
-                result = client.page(url, refresh=refresh)
-                yield LoadedPage(
-                    url=result.get("url", url),
-                    url_hash=result.get("url_hash"),
-                    markdown=result["markdown"],
-                )
-                continue
-            result = client.run_task(
-                "crawl", url, parameters=_parameters(max_pages, refresh)
+) -> Iterator[dict]:
+    if result.get("status") == "error":
+        raise MdcrawlError(200, result.get("error", result))
+    for page in result["results"]:
+        if page.get("status") != "success":
+            _failure(
+                logger,
+                continue_on_failure,
+                page.get("url", url),
+                MdcrawlError(200, page.get("error", page)),
             )
-            if result.get("status") == "error":
-                raise MdcrawlError(str(result.get("error") or "crawl failed"))
-            domain = urlsplit(url).netloc
-            for page in result.get("pages", [])[: max_pages or None]:
-                markdown = page.get("markdown")
-                if markdown is None:
-                    markdown = client.get_by_hash(domain, page["url_hash"])
-                yield LoadedPage(
-                    url=page.get("url", url),
-                    url_hash=page.get("url_hash"),
-                    markdown=markdown,
-                )
-        except MdcrawlError as exc:
-            _failure(logger, continue_on_error, url, exc)
+            continue
+        yield page
 
 
-async def _apages(
-    client: AsyncMdcrawlClient,
-    urls: list[str],
-    *,
-    mode: Mode,
-    max_pages: int | None,
-    refresh: bool,
-    continue_on_error: bool,
-    logger: logging.Logger,
-) -> AsyncIterator[LoadedPage]:
-    for url in urls:
-        try:
-            if mode == "page":
-                result = await client.page(url, refresh=refresh)
-                yield LoadedPage(
-                    url=result.get("url", url),
-                    url_hash=result.get("url_hash"),
-                    markdown=result["markdown"],
-                )
-                continue
-            result = await client.run_task(
-                "crawl", url, parameters=_parameters(max_pages, refresh)
-            )
-            if result.get("status") == "error":
-                raise MdcrawlError(str(result.get("error") or "crawl failed"))
-            domain = urlsplit(url).netloc
-            for page in result.get("pages", [])[: max_pages or None]:
-                markdown = page.get("markdown")
-                if markdown is None:
-                    markdown = await client.get_by_hash(domain, page["url_hash"])
-                yield LoadedPage(
-                    url=page.get("url", url),
-                    url_hash=page.get("url_hash"),
-                    markdown=markdown,
-                )
-        except MdcrawlError as exc:
-            _failure(logger, continue_on_error, url, exc)
+def _loaded(page: dict) -> LoadedPage:
+    return LoadedPage(url=page["url"], url_hash=page["url_hash"], content=page["content"])
 
 
 def iter_pages(
-    urls: Sequence[str],
+    urls: str | list[str],
     *,
     client: MdcrawlClient | None = None,
     base_url: str | None = None,
@@ -157,24 +104,37 @@ def iter_pages(
     mode: Mode = "page",
     max_pages: int | None = None,
     refresh: bool = False,
-    continue_on_error: bool = True,
+    continue_on_failure: bool = True,
     logger: logging.Logger,
 ) -> Iterator[LoadedPage]:
     validated = validate_urls(urls)
 
     def generate() -> Iterator[LoadedPage]:
         own_client = client is None
-        active = client or MdcrawlClient(base_url=base_url, api_key=api_key)
+        active = client or MdcrawlClient(base_url, api_key)
         try:
-            yield from _pages(
-                active,
-                validated,
-                mode=mode,
-                max_pages=max_pages,
-                refresh=refresh,
-                continue_on_error=continue_on_error,
-                logger=logger,
-            )
+            for url in validated:
+                try:
+                    if mode == "page":
+                        yield _loaded(active.page(url, service="md", refresh=refresh))
+                    else:
+                        result = active.run_task(
+                            f"{mode}_crawl", url, _parameters(max_pages, refresh)
+                        )
+                        # Both crawlers store pages under the start URL's domain,
+                        # including sitemap entries pointing to another host.
+                        domain = urlparse(url).netloc
+                        for page in _result_pages(
+                            result,
+                            url,
+                            continue_on_failure=continue_on_failure,
+                            logger=logger,
+                        ):
+                            if "content" not in page:
+                                page = active.get_by_hash(domain, page["url_hash"])
+                            yield _loaded(page)
+                except Exception as exc:
+                    _failure(logger, continue_on_failure, url, exc)
         finally:
             if own_client:
                 active.close()
@@ -183,7 +143,7 @@ def iter_pages(
 
 
 def aiter_pages(
-    urls: Sequence[str],
+    urls: str | list[str],
     *,
     client: AsyncMdcrawlClient | None = None,
     base_url: str | None = None,
@@ -191,25 +151,38 @@ def aiter_pages(
     mode: Mode = "page",
     max_pages: int | None = None,
     refresh: bool = False,
-    continue_on_error: bool = True,
+    continue_on_failure: bool = True,
     logger: logging.Logger,
 ) -> AsyncIterator[LoadedPage]:
     validated = validate_urls(urls)
 
     async def generate() -> AsyncIterator[LoadedPage]:
         own_client = client is None
-        active = client or AsyncMdcrawlClient(base_url=base_url, api_key=api_key)
+        active = client or AsyncMdcrawlClient(base_url, api_key)
         try:
-            async for page in _apages(
-                active,
-                validated,
-                mode=mode,
-                max_pages=max_pages,
-                refresh=refresh,
-                continue_on_error=continue_on_error,
-                logger=logger,
-            ):
-                yield page
+            for url in validated:
+                try:
+                    if mode == "page":
+                        page = await active.page(url, service="md", refresh=refresh)
+                        yield _loaded(page)
+                    else:
+                        result = await active.run_task(
+                            f"{mode}_crawl", url, _parameters(max_pages, refresh)
+                        )
+                        # Both crawlers store pages under the start URL's domain,
+                        # including sitemap entries pointing to another host.
+                        domain = urlparse(url).netloc
+                        for page in _result_pages(
+                            result,
+                            url,
+                            continue_on_failure=continue_on_failure,
+                            logger=logger,
+                        ):
+                            if "content" not in page:
+                                page = await active.get_by_hash(domain, page["url_hash"])
+                            yield _loaded(page)
+                except Exception as exc:
+                    _failure(logger, continue_on_failure, url, exc)
         finally:
             if own_client:
                 await active.aclose()
