@@ -68,11 +68,11 @@ def server(monkeypatch):
     fake = Server()
     transport = httpx.MockTransport(fake)
     monkeypatch.setattr(
-        "mdcrawl_client._loader.MdcrawlClient",
+        "mdcrawl_client.llama_index.MdcrawlClient",
         lambda base_url, api_key: MdcrawlClient(base_url, api_key, transport=transport),
     )
     monkeypatch.setattr(
-        "mdcrawl_client._loader.AsyncMdcrawlClient",
+        "mdcrawl_client.llama_index.AsyncMdcrawlClient",
         lambda base_url, api_key: AsyncMdcrawlClient(base_url, api_key, transport=transport),
     )
     return fake
