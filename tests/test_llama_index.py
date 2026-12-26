@@ -97,6 +97,7 @@ def test_page_mode_document_identity_and_metadata(server):
 def test_api_key_not_serialized():
     reader = MdcrawlReader(api_key="secret")
     assert "api_key" not in reader.model_dump()
+    assert reader.is_remote is True
     assert "secret" not in repr(reader)
     assert "secret" not in reader.model_dump_json()
 
