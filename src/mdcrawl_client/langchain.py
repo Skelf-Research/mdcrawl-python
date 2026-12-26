@@ -104,5 +104,9 @@ class MdcrawlLoader(BaseLoader):
             refresh=self.refresh,
             continue_on_failure=self.continue_on_failure,
             logger=logger,
-        ):
-            yield self._document(page)
+        )
+        try:
+            async for page in pages:
+                yield self._document(page)
+        finally:
+            await pages.aclose()
