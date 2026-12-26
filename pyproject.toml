@@ -17,6 +17,7 @@ dependencies = ["httpx>=0.25"]
 
 [project.optional-dependencies]
 langchain = ["langchain-core>=1.0"]
+llama-index = ["llama-index-core>=0.14"]
 
 [project.urls]
 Repository = "https://github.com/Skelf-Research/mdcrawl-python"
