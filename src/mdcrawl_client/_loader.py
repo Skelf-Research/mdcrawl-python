@@ -8,7 +8,7 @@ here so both integrations behave the same way.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlparse
@@ -97,6 +97,7 @@ def iter_pages(
     urls: str | list[str],
     *,
     client: MdcrawlClient | None = None,
+    client_factory: Callable[..., MdcrawlClient] = MdcrawlClient,
     base_url: str | None = None,
     api_key: str | None = None,
     mode: Mode = "page",
@@ -109,7 +110,7 @@ def iter_pages(
 
     def generate() -> Iterator[LoadedPage]:
         own_client = client is None
-        active = client or MdcrawlClient(base_url, api_key)
+        active = client or client_factory(base_url, api_key)
         try:
             for url in validated:
                 try:
@@ -146,6 +147,7 @@ def aiter_pages(
     urls: str | list[str],
     *,
     client: AsyncMdcrawlClient | None = None,
+    client_factory: Callable[..., AsyncMdcrawlClient] = AsyncMdcrawlClient,
     base_url: str | None = None,
     api_key: str | None = None,
     mode: Mode = "page",
@@ -158,7 +160,7 @@ def aiter_pages(
 
     async def generate() -> AsyncIterator[LoadedPage]:
         own_client = client is None
-        active = client or AsyncMdcrawlClient(base_url, api_key)
+        active = client or client_factory(base_url, api_key)
         try:
             for url in validated:
                 try:
