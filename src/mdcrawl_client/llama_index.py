@@ -31,6 +31,8 @@ class MdcrawlReader(BasePydanticReader):
     matching the LangChain loader's default behavior.
     """
 
+    is_remote: bool = True
+
     base_url: str | None = Field(default=None, description="Base URL of the mdcrawl server.")
     api_key: str | None = Field(
         default=None,
