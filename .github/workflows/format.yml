@@ -1,7 +1,8 @@
 name: Format branch
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [feat/llama-index-reader]
 
 permissions:
   contents: write
