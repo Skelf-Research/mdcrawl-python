@@ -83,7 +83,7 @@ class MdcrawlReader(BasePydanticReader):
             async for page in aiter_pages(
                 urls,
                 client_factory=AsyncMdcrawlClient,
-            base_url=self.base_url,
+                base_url=self.base_url,
                 api_key=self.api_key,
                 mode=self.mode,
                 max_pages=self.max_pages,
