@@ -16,6 +16,7 @@ except ImportError as exc:
     ) from exc
 
 from ._loader import LoadedPage, aiter_pages, iter_pages, validate_max_pages
+from .client import AsyncMdcrawlClient, MdcrawlClient
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,7 @@ class MdcrawlReader(BasePydanticReader):
         """Yield one document per page, closing the client when iteration ends."""
         for page in iter_pages(
             urls,
+            client_factory=MdcrawlClient,
             base_url=self.base_url,
             api_key=self.api_key,
             mode=self.mode,
@@ -80,7 +82,8 @@ class MdcrawlReader(BasePydanticReader):
             self._document(page)
             async for page in aiter_pages(
                 urls,
-                base_url=self.base_url,
+                client_factory=AsyncMdcrawlClient,
+            base_url=self.base_url,
                 api_key=self.api_key,
                 mode=self.mode,
                 max_pages=self.max_pages,
