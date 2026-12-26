@@ -21,41 +21,43 @@ class Server:
     def __call__(self, request):
         self.requests.append(request)
         path = request.url.path
-        if path.endswith("/page"):
+        if path == "/url/md":
             url = request.url.params["url"]
             if url in self.fail_urls:
                 return httpx.Response(502, json={"detail": "fetch failed"})
-            return httpx.Response(
-                200,
-                json={"url": url, "url_hash": "abc", "content": "# Page"},
-            )
-        if "/tasks/" in path:
+            return httpx.Response(200, json={"url": url, "url_hash": "abc", "content": "# Page"})
+        if path.startswith("/task/") and request.method == "POST":
+            return httpx.Response(200, json={"task_id": "task-1", "status": "queued"})
+        if path.startswith("/task/"):
             return httpx.Response(
                 200,
                 json={
                     "status": "complete",
-                    "results": [
-                        {
-                            "status": "success",
-                            "url": "https://example.com/a",
-                            "url_hash": "hash-a",
-                        },
-                        {
-                            "status": "success",
-                            "url": "https://example.com/b",
-                            "url_hash": "hash-b",
-                            "content": "# B",
-                        },
-                    ],
+                    "result": {
+                        "status": "complete",
+                        "results": [
+                            {
+                                "status": "success",
+                                "url": "https://example.com/a",
+                                "url_hash": "hash-a",
+                            },
+                            {
+                                "status": "success",
+                                "url": "https://example.com/b",
+                                "url_hash": "hash-b",
+                            },
+                        ],
+                    },
                 },
             )
-        if "/pages/" in path:
+        if path.startswith("/hash/md/"):
+            suffix = path.rsplit("-", 1)[-1]
             return httpx.Response(
                 200,
                 json={
-                    "url": f"https://example.com/{path.rsplit('-', 1)[-1]}",
+                    "url": f"https://example.com/{suffix}",
                     "url_hash": path.rsplit("/", 1)[-1],
-                    "content": f"# {path.rsplit('-', 1)[-1].upper()}",
+                    "content": f"# {suffix.upper()}",
                 },
             )
         return httpx.Response(404, json={"detail": "not found"})
@@ -88,7 +90,8 @@ def test_page_mode_document_identity_and_metadata(server):
     assert document.metadata == {"url": "https://example.com/", "url_hash": "abc"}
     request = server.requests[0]
     assert request.headers["authorization"] == "Bearer secret"
-    assert request.url.params["service"] == "md"
+    assert request.url.path == "/url/md"
+    assert request.url.params["refresh"] == "false"
 
 
 def test_api_key_not_serialized():
@@ -106,15 +109,16 @@ def test_sitemap_crawl_fetches_stored_pages(server):
     assert [document.id_ for document in documents] == ["hash-a", "hash-b"]
     assert [document.text for document in documents] == ["# A", "# B"]
     task = server.requests[0]
-    assert task.url.path.endswith("/tasks/sitemap_crawl")
+    assert task.url.path == "/task/sitemap_crawl"
     assert json.loads(task.content) == {
         "url": "https://example.com/",
         "parameters": {"refresh": True, "max_pages": 2},
     }
-    assert server.requests[1].url.path.endswith("/pages/example.com/hash-a")
+    assert server.requests[2].url.path == "/hash/md/example.com/hash-a"
+    assert server.requests[3].url.path == "/hash/md/example.com/hash-b"
 
 
-def test_failed_page_is_logged_and_skipped(server, monkeypatch, caplog):
+def test_failed_page_is_logged_and_skipped(server, caplog):
     server.fail_urls.add("https://example.com/bad")
     reader = MdcrawlReader(base_url="https://mdcrawl.test")
     with caplog.at_level(logging.WARNING, logger="mdcrawl_client.llama_index"):
@@ -127,7 +131,7 @@ def test_async_load_data(server):
     reader = MdcrawlReader(base_url="https://mdcrawl.test", mode="recursive")
     documents = asyncio.run(reader.aload_data(["https://example.com/"]))
     assert [document.id_ for document in documents] == ["hash-a", "hash-b"]
-    assert server.requests[0].url.path.endswith("/tasks/recursive_crawl")
+    assert server.requests[0].url.path == "/task/recursive_crawl"
 
 
 @pytest.mark.parametrize("urls", [[], ["ftp://example.com"], ["not a url"]])
