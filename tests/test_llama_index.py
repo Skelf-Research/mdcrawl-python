@@ -53,9 +53,9 @@ class Server:
             return httpx.Response(
                 200,
                 json={
-                    "url": "https://example.com/a",
-                    "url_hash": "hash-a",
-                    "content": "# A",
+                    "url": f"https://example.com/{path.rsplit('-', 1)[-1]}",
+                    "url_hash": path.rsplit('/', 1)[-1],
+                    "content": f"# {path.rsplit('-', 1)[-1].upper()}",
                 },
             )
         return httpx.Response(404, json={"detail": "not found"})
