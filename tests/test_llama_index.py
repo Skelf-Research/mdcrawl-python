@@ -54,7 +54,7 @@ class Server:
                 200,
                 json={
                     "url": f"https://example.com/{path.rsplit('-', 1)[-1]}",
-                    "url_hash": path.rsplit('/', 1)[-1],
+                    "url_hash": path.rsplit("/", 1)[-1],
                     "content": f"# {path.rsplit('-', 1)[-1].upper()}",
                 },
             )
@@ -69,15 +69,11 @@ def server(monkeypatch):
     transport = httpx.MockTransport(fake)
     monkeypatch.setattr(
         "mdcrawl_client._loader.MdcrawlClient",
-        lambda base_url, api_key: MdcrawlClient(
-            base_url, api_key, transport=transport
-        ),
+        lambda base_url, api_key: MdcrawlClient(base_url, api_key, transport=transport),
     )
     monkeypatch.setattr(
         "mdcrawl_client._loader.AsyncMdcrawlClient",
-        lambda base_url, api_key: AsyncMdcrawlClient(
-            base_url, api_key, transport=transport
-        ),
+        lambda base_url, api_key: AsyncMdcrawlClient(base_url, api_key, transport=transport),
     )
     return fake
 
@@ -122,12 +118,8 @@ def test_failed_page_is_logged_and_skipped(server, monkeypatch, caplog):
     server.fail_urls.add("https://example.com/bad")
     reader = MdcrawlReader(base_url="https://mdcrawl.test")
     with caplog.at_level(logging.WARNING, logger="mdcrawl_client.llama_index"):
-        documents = reader.load_data(
-            ["https://example.com/bad", "https://example.com/good"]
-        )
-    assert [document.metadata["url"] for document in documents] == [
-        "https://example.com/good"
-    ]
+        documents = reader.load_data(["https://example.com/bad", "https://example.com/good"])
+    assert [document.metadata["url"] for document in documents] == ["https://example.com/good"]
     assert "https://example.com/bad" in caplog.text
 
 
@@ -145,9 +137,7 @@ def test_invalid_urls(urls):
         list(reader.lazy_load_data(urls))
 
 
-@pytest.mark.parametrize(
-    "kwargs", [{"mode": "crawl"}, {"max_pages": 0}, {"max_pages": True}]
-)
+@pytest.mark.parametrize("kwargs", [{"mode": "crawl"}, {"max_pages": 0}, {"max_pages": True}])
 def test_invalid_fields(kwargs):
     with pytest.raises(ValueError):
         MdcrawlReader(**kwargs)

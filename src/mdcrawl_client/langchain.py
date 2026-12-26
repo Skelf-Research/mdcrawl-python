@@ -91,9 +91,7 @@ class MdcrawlLoader(BaseLoader):
     async def alazy_load(self) -> AsyncIterator[Document]:
         """Yield each page asynchronously, closing loader-owned clients."""
         if self.async_client is None and self.client is not None:
-            raise ValueError(
-                "async loading requires async_client when client is supplied"
-            )
+            raise ValueError("async loading requires async_client when client is supplied")
         async for page in aiter_pages(
             self.urls,
             client=self.async_client,

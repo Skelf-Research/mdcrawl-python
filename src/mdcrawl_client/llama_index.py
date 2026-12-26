@@ -12,8 +12,7 @@ try:
     from pydantic import Field, field_validator
 except ImportError as exc:
     raise ImportError(
-        'MdcrawlReader requires llama-index-core; '
-        'install "mdcrawl-client[llama-index]".'
+        'MdcrawlReader requires llama-index-core; install "mdcrawl-client[llama-index]".'
     ) from exc
 
 from ._loader import LoadedPage, aiter_pages, iter_pages, validate_max_pages
@@ -31,9 +30,7 @@ class MdcrawlReader(BasePydanticReader):
     matching the LangChain loader's default behavior.
     """
 
-    base_url: str | None = Field(
-        default=None, description="Base URL of the mdcrawl server."
-    )
+    base_url: str | None = Field(default=None, description="Base URL of the mdcrawl server.")
     api_key: str | None = Field(
         default=None,
         exclude=True,

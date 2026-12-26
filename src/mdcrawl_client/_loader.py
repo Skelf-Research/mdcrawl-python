@@ -62,9 +62,7 @@ def _parameters(max_pages: int | None, refresh: bool) -> dict:
     return parameters
 
 
-def _failure(
-    logger: logging.Logger, continue_on_failure: bool, url: str, exc: Exception
-) -> None:
+def _failure(logger: logging.Logger, continue_on_failure: bool, url: str, exc: Exception) -> None:
     if not continue_on_failure:
         raise exc
     logger.warning("mdcrawl failed to load %s: %s", url, exc)
