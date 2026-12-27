@@ -140,6 +140,78 @@ async def test_async_cancellation_does_not_touch_other_tasks():
     assert await other == "still here"
 
 
+@pytest.mark.parametrize("status_code", [400, 404])
+async def test_async_http_error_details(status_code):
+    detail = {"message": "Unable to retrieve page", "url": "https://example.com/missing"}
+
+    def handler(request):
+        assert request.url.path == "/api/v1/url/md"
+        return httpx.Response(status_code, json={"detail": detail})
+
+    async with AsyncMdcrawlClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(MdcrawlError) as error:
+            await client.markdown("https://example.com/missing")
+
+    assert error.value.status_code == status_code
+    assert error.value.detail == detail
+
+
+async def test_async_run_task_polls_until_complete():
+    server = FakeServer(["queued", "in_progress", "complete"])
+    async with AsyncMdcrawlClient(transport=httpx.MockTransport(server)) as client:
+        result = await client.run_task("recursive_crawl", "https://e.com", {"max_pages": 2}, 0.01)
+
+    assert result == {"pages_crawled": 2}
+    assert not server.task_states
+    assert [(request.method, request.url.path) for request in server.requests] == [
+        ("POST", "/api/v1/task/recursive_crawl"),
+        ("GET", "/api/v1/task/recursive_crawl/t1"),
+        ("GET", "/api/v1/task/recursive_crawl/t1"),
+        ("GET", "/api/v1/task/recursive_crawl/t1"),
+    ]
+
+
+async def test_async_failed_task_preserves_error():
+    server = FakeServer(["in_progress", "failed"])
+    async with AsyncMdcrawlClient(transport=httpx.MockTransport(server)) as client:
+        with pytest.raises(TaskFailedError, match="boom") as error:
+            await client.wait_for_task("recursive_crawl", "t1", poll_interval=0.01)
+
+    assert error.value.status["status"] == "failed"
+    assert error.value.status["error"] == "boom"
+    assert error.value.detail == "boom"
+    assert not server.task_states
+
+
+async def test_async_wait_for_task_times_out():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        assert request.url.path == "/api/v1/task/recursive_crawl/t1"
+        return httpx.Response(200, json={"task_id": "t1", "status": "in_progress"})
+
+    async with AsyncMdcrawlClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(TimeoutError, match="Task t1 did not finish"):
+            await client.wait_for_task("recursive_crawl", "t1", timeout=0.05, poll_interval=0.01)
+
+    assert requests
+
+
+async def test_async_get_by_hash_requests_markdown_route():
+    response = {"service": "md", "url_hash": "abc123", "content": "# Cached\n"}
+
+    def handler(request):
+        assert request.method == "GET"
+        assert request.url.path == "/api/v1/hash/md/example.com/abc123"
+        return httpx.Response(200, json=response)
+
+    async with AsyncMdcrawlClient(transport=httpx.MockTransport(handler)) as client:
+        result = await client.get_by_hash("example.com", "abc123")
+
+    assert result == response
+
+
 @pytest.mark.parametrize("headers", [None, {"user-agent": "custom-crawler/1", "X-Trace": "test"}])
 def test_user_agent(headers):
     server = FakeServer()
