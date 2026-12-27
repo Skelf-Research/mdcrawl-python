@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `crawl_markdown()` runs a crawl and yields each page's Markdown (#7).
+
 - Optional LangChain `MdcrawlLoader` with synchronous and asynchronous page, sitemap and recursive loading.
 
 - Requests send a `mdcrawl-client/<version>` User-Agent (#6).
