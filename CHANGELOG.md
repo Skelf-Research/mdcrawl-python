@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Optional LangChain `MdcrawlLoader` with synchronous and asynchronous page, sitemap and recursive loading.
+- Optional LlamaIndex `MdcrawlReader` (`mdcrawl-client[llama-index]`) with synchronous and asynchronous page, sitemap and recursive loading; document ids are the stable `url_hash`.
 
 - Requests send a `mdcrawl-client/<version>` User-Agent (#6).
 ### Fixed
