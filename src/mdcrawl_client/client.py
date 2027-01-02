@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -92,6 +93,19 @@ def _parse_task(response: httpx.Response) -> Any:
 
 def _task_body(url: str, parameters: dict[str, Any] | None) -> dict[str, Any]:
     return {"url": url, "parameters": parameters or {}}
+
+
+def _crawl_page_refs(service: str, start_url: str, result: dict) -> Iterator[tuple[str, str]]:
+    if result.get("status") == "error":
+        raise MdcrawlError(200, result.get("error", result))
+    # A sitemap can list other hosts, but the worker writes every page in
+    # that crawl to the sitemap's start-domain store, even external entries.
+    sitemap_domain = (
+        urlsplit(result.get("start_url", start_url)).netloc if service == "sitemap_crawl" else None
+    )
+    for page in result["results"]:
+        if page.get("status") == "success":
+            yield sitemap_domain or urlsplit(page["url"]).netloc, page["url_hash"]
 
 
 class MdcrawlClient:
@@ -188,6 +202,19 @@ class MdcrawlClient:
         task = self.create_task(service, url, parameters)
         return self.wait_for_task(service, task["task_id"], poll_interval, timeout)["result"]
 
+    def crawl_markdown(
+        self,
+        service: str,
+        url: str,
+        parameters: dict[str, Any] | None = None,
+        poll_interval: float = 1.0,
+        timeout: float | None = 600,
+    ) -> Iterator[dict]:
+        """Run a crawl, then yield each successfully cached Markdown page on demand."""
+        result = self.run_task(service, url, parameters, poll_interval, timeout)
+        for domain, url_hash in _crawl_page_refs(service, url, result):
+            yield self.get_by_hash(domain, url_hash)
+
 
 class AsyncMdcrawlClient:
     """Asynchronous client with the same methods as MdcrawlClient.
@@ -279,3 +306,16 @@ class AsyncMdcrawlClient:
         task = await self.create_task(service, url, parameters)
         status = await self.wait_for_task(service, task["task_id"], poll_interval, timeout)
         return status["result"]
+
+    async def crawl_markdown(
+        self,
+        service: str,
+        url: str,
+        parameters: dict[str, Any] | None = None,
+        poll_interval: float = 1.0,
+        timeout: float | None = 600,
+    ) -> AsyncIterator[dict]:
+        """Run a crawl, then yield each successfully cached Markdown page on demand."""
+        result = await self.run_task(service, url, parameters, poll_interval, timeout)
+        for domain, url_hash in _crawl_page_refs(service, url, result):
+            yield await self.get_by_hash(domain, url_hash)

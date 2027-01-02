@@ -71,7 +71,8 @@ asyncio.run(main())
 
 ## API
 
-Both clients have these methods (`await` them on the async client):
+Both clients have these methods. On the async client, use `async for` for
+`crawl_markdown()` and `await` for the other methods:
 
 | Method | Returns |
 | --- | --- |
@@ -86,6 +87,18 @@ Both clients have these methods (`await` them on the async client):
 | `get_task(service, task_id)` | Task status, with `result` once complete. |
 | `wait_for_task(service, task_id, poll_interval=1.0, timeout=600)` | Final status. |
 | `run_task(service, url, parameters=None, ...)` | Creates, waits and returns the task `result`. |
+| `crawl_markdown(service, url, parameters=None, ...)` | Runs a crawl, then yields each successful cached page, including its URL and Markdown content. |
+
+```python
+with MdcrawlClient() as client:
+    for page in client.crawl_markdown("recursive_crawl", "https://example.com", {"max_pages": 3}):
+        print(page["url"], page["content"])
+```
+
+Both `recursive_crawl` and `sitemap_crawl` are supported. Iteration waits for
+the task to finish, skips individual failed result entries and fetches cached
+pages one at a time, in result order. Stopping iteration avoids further
+cache requests; it does not cancel the crawl.
 
 Errors from the server raise `MdcrawlError` (with `status_code` and `detail`).
 A task that ends as `failed` or `not_found` raises `TaskFailedError`; running
